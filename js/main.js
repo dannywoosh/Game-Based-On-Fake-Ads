@@ -11,11 +11,11 @@
   const show = (id, on) => { $(id).toggleAttribute('hidden', !on); };
   const coins = () => { $('coins').textContent = G.save.coins.toLocaleString('en'); };
 
-  function load(n, lv) {
+  function load(n, lv, room = 0) {
     if (mode) G.dispose(mode.scene);
     canvas.style.cursor = '';
     name = n; level = lv; wait = 0; handled = false; paused = false;
-    mode = G.cur = G.modes[n](lv);
+    mode = G.cur = G.modes[n](lv, room);
     mode.resize(); mode.update(0);
     const hub = n === 'house';
     show('hub', hub); show('hud', !hub); show('result', false); show('ad', false); show('shop', false);
@@ -40,17 +40,31 @@
     handled = true;
     const won = mode.st.done === 'win';
     G.sfx(won ? 'win' : 'lose');
-    const prize = won ? 80 + level * 10 : 10;
+    const bonus = mode.st.bonus || 0, prize = (won ? 80 + level * 10 : 10) + bonus;
     G.save.coins += prize;
     if (won) { G.save.level[name] = Math.max(G.save.level[name], level + 1); G.save.wins++; }
     G.persist(); coins(); sinceAd++;
     $('result').className = 'sheet ' + (won ? 'won' : 'lost');
     $('r-title').textContent = won ? 'You won' : 'You failed';
     $('r-why').textContent = won ? any(WIN) : mode.st.reason || any(LOSE);
-    $('r-sub').textContent = won ? '' : any(LOSE);
+    $('r-sub').textContent = won ? (bonus ? `Includes ${bonus} coins you picked up` : '') : any(LOSE);
+    spin(won ? prize : 0);
     $('r-coins').textContent = '+' + prize;
     $('next').textContent = won ? 'Next level' : 'Try again';
     show('hand', false); show('result', true); $('next').focus({ preventScroll: true });
+  }
+
+  // ---------- win meter: stop the needle to multiply the coins ----------
+  const ZONES = [2, 3, 5, 3, 2]; let needle = 0, owed = 0;
+  const swing = now => {
+    if (!owed) return;
+    needle = (Math.sin(now / 430) + 1) / 2; $('needle').style.left = needle * 100 + '%'; requestAnimationFrame(swing);
+  };
+  function spin(prize) { owed = prize; show('meter', !!prize); show('stop', !!prize); if (prize) requestAnimationFrame(swing); }
+  function stopMeter() {
+    if (!owed) return;
+    const k = ZONES[Math.min(4, Math.floor(needle * 5))]; G.save.coins += owed * (k - 1); $('r-coins').textContent = `+${owed * k}`; $('r-sub').textContent = k === 5 ? 'Five times! Nobody has ever hit that in an ad.' : `Times ${k}. The ad promised 5.`;
+    owed = 0; show('stop', false); G.persist(); coins(); G.sfx('good'); G.sfx('coin'); $('next').focus({ preventScroll: true });
   }
 
   // ---------- the ad for the boring game you would normally be tricked into installing ----------
@@ -77,9 +91,11 @@
   for (const k in NAMES) click('go-' + k, () => load(k, G.save.level[k]));
   const move = then => sinceAd >= 3 ? ad(then) : then();
   click('home', () => load('house'));
-  click('again', () => load(name, level));
-  click('next', () => { const n = name, lv = mode.st.done === 'win' ? level + 1 : level; move(() => load(n, lv)); });
-  click('r-home', () => move(() => load('house')));
+  click('again', () => load(name, level, mode.st.stage || 0));
+  // losing in Pull the Pin only costs you the current room
+  click('next', () => { const n = name, won = mode.st.done === 'win', lv = won ? level + 1 : level, room = won ? 0 : mode.st.stage || 0; owed = 0; move(() => load(n, lv, room)); });
+  click('stop', stopMeter);
+  click('r-home', () => { owed = 0; move(() => load('house')); });
   click('ad-x', closeAd);
   click('ad-get', () => { $('ad-msg').textContent = 'This game is not real. You are already in the good one.'; });
   click('fix', () => {
@@ -121,7 +137,7 @@
   let last = 0;
   function tick(now) {
     requestAnimationFrame(tick);
-    const dt = Math.min(0.05, (now - last) / 1000 || 0); last = now;
+    const dt = Math.min(0.05, (now - last) / 1000 || 0); last = now; G.clock.value += dt;
     if (G.hold) return;          // tests drive the game themselves
     if (!paused) mode.update(dt);
     after_update(dt);
@@ -129,6 +145,7 @@
   }
   function after_update(dt) {
     if (name === 'house') return;
+    if (mode.st.tip) { $('hint').textContent = mode.st.tip; $('hint').classList.remove('gone'); mode.st.tip = ''; }
     const s = mode.status(); if ($('status').textContent !== s) $('status').textContent = s;
     if (mode.st.done && !handled && (wait += dt) > 1.1) finish();
   }

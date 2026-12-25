@@ -1,5 +1,5 @@
 // Drives the real game in Chromium. Usage: node tests/browser.js <job> [shotDir]
-// Jobs: runner-smart, runner-lazy, pins, tower, ui
+// Jobs: runner-smart, runner-lazy, obstacles, pins, tower, ui
 const path = require('path');
 const { chromium } = require('playwright');
 const [job, dir] = process.argv.slice(2);
@@ -19,31 +19,38 @@ const url = 'file://' + path.join(__dirname, '../index.html');
   const shot = (p, n) => dir && p.screenshot({ path: path.join(dir, n + '.png') });
   const check = (ok, msg) => { console.log(ok ? 'ok  ' : 'FAIL', msg); if (!ok) errors.push(msg); };
 
-  if (job.startsWith('runner')) {
+  if (job.startsWith('runner')) {     // runner-smart or runner-lazy, optionally :from-to levels
+    const [kind, range = '1-20'] = job.split(':'), [from, to] = range.split('-').map(Number);
     const p = await open(480, 800);
-    const res = await p.evaluate(smart => {
+    const res = await p.evaluate(([smart, from, to]) => {
       G.hold = true; const out = [];
-      for (let lv = 1; lv <= 14; lv++) {
-        G.load('runner', lv); const g = G.cur, { st, items, boss } = g; let t = 0;
-        while (!st.done && t < 150) {
-          const next = items.find(e => !e.gone && -st.d - e.z > -1.5), r = Math.min(2.6, 0.34 * Math.sqrt(Math.min(st.n, 130)) + 0.2);
-          if (smart && boss.on) st.tx = Math.abs(boss.slam - 2.1) < 0.45 ? (st.x > 0 ? -3.5 : 3.5) : boss.x;
+      for (let lv = from; lv <= to; lv++) {
+        G.load('runner', lv); const g = G.cur, { st, items, zones } = g; let t = 0, bad = '';
+        while (!st.done && t < 240) {
+          const r = Math.min(2.6, 0.34 * Math.sqrt(Math.min(st.n, 130)) + 0.2), zone = zones[0];
+          const next = items.find(e => !e.gone && -st.d - e.z > -r - (e.type === 'boulders' ? 30 : 0.5));
+          if (smart && zone) st.tx = zone.x > 0.2 ? -3.5 : zone.x < -0.2 ? 3.5 : st.x > 0 ? 3.5 : -3.5;
           else if (smart && next) {
-            if (next.type === 'gates') { const v = next.pair.map(q => G.applyGate(st.n, q)); st.tx = v[0] > v[1] ? -2 : 2; }
-            else if (next.type === 'saw') { if (-st.d - next.z < 9) st.tx = next.sx > 0 ? -3.5 : 3.5; }
+            const gap = -st.d - next.z;
+            if (next.type === 'gates') { const v = next.pair.map(q => G.applyGate(st.n, q)); st.tx = next.shift + (v[0] > v[1] ? -1.8 : 1.8); }
+            else if (next.type === 'saw') { if (gap < 9) st.tx = next.sx > 0 ? -3.5 : 3.5; }
+            else if (next.type === 'spikes') { if (gap < 9) { const s = Math.sin((st.time + Math.max(0, gap) / 8) * 1.9 + next.phase); st.tx = s > 0 ? 3 : -3; } }
+            else if (next.type === 'boulders') { const k = next.rocks.find(q => -st.d - q.z > -r - 1); if (k) st.tx = k.x > 0 ? -3 : 3; else next.gone = true; }
+            else if (next.type === 'recruits' || next.type === 'coins') { const q = next.left[0]; if (q && gap > -8) st.tx = q.x; else next.gone = true; }
             else st.tx = next.x;
           }
-          g.update(1 / 60); t += 1 / 60;
+          g.update(1 / 40); t += 1 / 40;
+          if (!Number.isFinite(st.n + st.x + st.d)) { bad = 'NaN'; break; }
         }
-        out.push(`L${lv} ${st.done || 'TIMEOUT'} army ${st.n} ${Math.round(t)}s ${st.reason}`);
+        out.push(`L${lv} ${bad || st.done || 'TIMEOUT'} army ${st.n} ${Math.round(t)}s coins ${st.bonus} ${st.reason}`);
       }
       return out;
-    }, job === 'runner-smart');
+    }, [kind === 'runner-smart', from, to]);
     console.log(job + '\n  ' + res.join('\n  '));
-    const wins = res.filter(x => / win /.test(x)).length;
-    check(!res.some(x => /TIMEOUT/.test(x)), 'every run ends');
-    if (job === 'runner-smart') check(wins >= 12, `careful play wins ${wins}/14`);
-    else check(wins <= 7, `never steering wins only ${wins}/14`);
+    const wins = res.filter(x => / win /.test(x)).length, n = res.length;
+    check(!res.some(x => /TIMEOUT|NaN/.test(x)), 'every run ends');
+    if (kind === 'runner-smart') check(wins >= n * 0.8, `careful play wins ${wins}/${n}`);
+    else check(wins <= n * 0.4, `never steering wins only ${wins}/${n}`);
   }
 
   if (job === 'pins' || job === 'tower') {
@@ -54,26 +61,48 @@ const url = 'file://' + path.join(__dirname, '../index.html');
       const c = await p.evaluate(() => G.cur.pinAt(0)); await p.mouse.click(c[0], c[1]);
       await p.waitForSelector('#result:not([hidden])', { timeout: 40000 }); await shot(p, 'pins-won');
       check(await p.textContent('#r-title') === 'You won', 'pin level 1 won with a real tap');
-      for (const lv of [3, 6, 7]) { await p.evaluate(l => G.load('pins', l), lv); await p.waitForTimeout(1200); await shot(p, 'pins-' + lv); }
+      const before = await p.evaluate(() => G.save.coins); await p.click('#stop');
+      check(await p.evaluate(b => G.save.coins >= b + 90, before), 'the win meter pays out');
+      await p.click('#next'); await p.waitForTimeout(400);
+      // room 1 of level 2, by the solver's order; then the camera must move to room 2
+      for (const i of [1, 0, 2]) { const q = await p.evaluate(k => G.cur.pinAt(k), i); await p.mouse.click(q[0], q[1]); await p.waitForTimeout(2600); }
+      await p.waitForFunction(() => G.cur.st.stage === 1, null, { timeout: 25000 }); check(true, 'winning a room moves on to the next');
+      await p.waitForTimeout(1500); await shot(p, 'pins-2');
+      for (const lv of [6, 9, 12, 16]) { await p.evaluate(l => G.load('pins', l, 1), lv); await p.waitForTimeout(1000); await shot(p, 'pins-' + lv); }
     } else {
       const lost = await p.evaluate(() => {
         // solve through the game itself, choosing the order with a full search
         G.hold = true; const out = [];
-        for (let lv = 1; lv <= 8; lv++) {
+        for (let lv = 1; lv <= 10; lv++) {
           G.load('tower', lv); const g = G.cur; let t = 0;
           while (!g.st.done && t < 200) {
             const left = g.towers[g.st.at].rooms.filter(q => !q.cleared);
             let pick, top = 0;
-            for (const q of left) { const P = G.enterRoom(g.st.P, q.r); const v = P && G.bestPower(P, left.filter(x => x !== q).map(x => x.r)); if (v > top) { top = v; pick = q; } }
+            for (const q of left) { const P = G.enterRoom(g.st, q.r); const v = P && G.bestPower(P, left.filter(x => x !== q).map(x => x.r)); if (v > top) { top = v; pick = q; } }
             if (pick) g.go(pick);
             for (let i = 0; i < 30; i++) g.update(1 / 30); t++;
           }
           if (g.st.done !== 'win') out.push(lv + ':' + g.st.done);
         }
-        G.hold = false; G.load('tower', 5); return out;
+        G.hold = false; G.load('tower', 7); return out;
       });
-      check(!lost.length, 'perfect play wins tower levels 1-8 ' + lost.join(' '));
-      await p.waitForTimeout(1500); await shot(p, 'tower-5');
+      check(!lost.length, 'perfect play wins tower levels 1-10 ' + lost.join(' '));
+      await p.waitForTimeout(1500); await shot(p, 'tower-7');
+    }
+  }
+
+  if (job === 'obstacles') {
+    const p = await open(480, 800);
+    // one picture of each obstacle and each boss
+    for (const [type, lv] of [['recruits', 1], ['spikes', 3], ['boulders', 5], ['cannon', 7], ['boss', 1], ['boss', 2], ['boss', 3], ['boss', 4]]) {
+      const ok = await p.evaluate(([type, lv]) => {
+        for (; lv < 40; lv += type === 'boss' ? 4 : 1) {
+          G.load('runner', lv); const g = G.cur, e = type === 'boss' ? g.boss : g.items.find(x => x.type === type); if (!e) continue;
+          g.items.forEach(x => { if (x !== e && x.z > e.z - 1) { x.gone = true; x.g.visible = false; if (x.m) x.m.visible = x.l.visible = false; } });
+          g.st.n = 45; g.st.d = -e.z - (type === 'boulders' ? 22 : 17); if (e.type === 'boss') e.hp = 9999; return true;
+        }
+      }, [type, lv]);
+      check(ok, 'found ' + type); await p.waitForTimeout(700); await shot(p, 'run-' + type + (type === 'boss' ? lv : ''));
     }
   }
 
@@ -81,10 +110,6 @@ const url = 'file://' + path.join(__dirname, '../index.html');
     const p = await open(480, 800);
     await p.waitForTimeout(600); await shot(p, 'hub-phone');
     await p.click('#go-runner'); await p.waitForTimeout(600); await shot(p, 'runner-1');
-    await p.evaluate(() => { G.hold = true; for (const [n, lv, d, k] of [['runner', 5, 40, 60]]) { G.load(n, lv); const g = G.cur; g.st.n = k; g.st.d = d - 12; for (let i = 0; i < 25; i++) g.update(1 / 60); } G.hold = false; });
-    await p.waitForTimeout(150); await shot(p, 'runner-5');
-    await p.evaluate(() => { G.load('runner', 5); const g = G.cur; g.items.forEach(e => { e.gone = true; e.g.visible = false; }); g.st.n = 90; g.boss.hp = 9999; g.st.d = g.track.bossAt - 20; });
-    await p.waitForTimeout(2500); await shot(p, 'runner-boss');
     await p.evaluate(() => { G.ad(() => { window.adClosed = true; }); });
     await p.waitForTimeout(300); await shot(p, 'ad');
     await p.waitForSelector('#ad-x:not([disabled])', { timeout: 15000 });
@@ -95,7 +120,7 @@ const url = 'file://' + path.join(__dirname, '../index.html');
     check(await p.isDisabled('#fix') && await p.evaluate(() => G.save.coins === 3200), 'all repairs bought, coins charged');
     await p.setViewportSize({ width: 1280, height: 720 }); await p.waitForTimeout(3500); await shot(p, 'house-silly');
     await p.evaluate(() => { G.save.house = [0, 0, 0, 0, 0]; G.load('house'); }); await p.waitForTimeout(500); await shot(p, 'house-proper');
-    for (const m of ['runner', 'pins', 'tower']) { await p.evaluate(n => G.load(n, 4), m); await p.waitForTimeout(700); await shot(p, 'wide-' + m); }
+    for (const m of ['runner', 'pins', 'tower']) { await p.evaluate(n => G.load(n, 5), m); await p.waitForTimeout(700); await shot(p, 'wide-' + m); }
     await p.reload(); await p.waitForSelector('#boot', { state: 'detached' });
     check(await p.evaluate(() => G.save.house.length === 5), 'progress survives a reload');
   }

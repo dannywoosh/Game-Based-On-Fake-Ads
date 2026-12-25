@@ -6,10 +6,11 @@
   const MAX_MOVE = 0.15;   // per step; stops particles tunnelling through walls
   const CELL = R * 2;
 
+  // crumble: walls a bomb can break.  bombs: [x,y].  mobs: [x,y] or [x,y,'ogre']
   // World is x -4..4, y 0..11.
   // walls: [x1,y1,x2,y2]   pins: same, the handle sits on the second point
   // fill:  [type, x1, y1, x2, y2] a box packed with particles
-  const LEVELS = [
+  const HANDMADE = [
     { // 1. one pin, zero excuses
       tip: 'Pull the pin. That is the whole level.',
       walls: [[-1.7, 0, -1.7, 9], [1.7, 0, 1.7, 9], [-1.7, 0, 1.7, 0]],
@@ -74,6 +75,23 @@
     },
   ];
 
+  // Generated rooms (tools/make-rooms.js) sit between the handmade ones.
+  const more = typeof module !== 'undefined' ? require('./pins-rooms.js') : root.G.PIN_EXTRA;
+  const ROOMS = [];
+  {
+    const a = HANDMADE.slice(), b = more.slice(), every = Math.max(1, Math.floor(b.length / a.length));
+    ROOMS.push(a.shift(), a.shift());
+    while (a.length || b.length) { ROOMS.push(...b.splice(0, every)); if (a.length) ROOMS.push(a.shift()); }
+  }
+  // A level is a run of rooms: one, then two, then three. After the last room
+  // they come round again, drawn mirrored (the simulation never flips).
+  const roomCount = level => level === 1 ? 1 : level < 6 ? 2 : 3;
+  function pinLevel(level) {
+    let start = 0;
+    for (let l = 1; l < level; l++) start += roomCount(l);
+    return Array.from({ length: roomCount(level) }, (_, i) => ({ room: (start + i) % ROOMS.length, flip: Math.floor((start + i) / ROOMS.length) % 2 === 1 }));
+  }
+
   function rng(seed) {
     return () => {
       seed = (seed + 0x6D2B79F5) | 0;
@@ -83,12 +101,6 @@
     };
   }
 
-  // Closest point on a segment, returned as [x, y].
-  function closest(s, x, y) {
-    const dx = s[2] - s[0], dy = s[3] - s[1];
-    const t = Math.max(0, Math.min(1, ((x - s[0]) * dx + (y - s[1]) * dy) / (dx * dx + dy * dy || 1)));
-    return [s[0] + dx * t, s[1] + dy * t];
-  }
   const side = (ax, ay, bx, by, cx, cy) => (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
   function crosses(s, ax, ay, bx, by) {
     return side(ax, ay, bx, by, s[0], s[1]) * side(ax, ay, bx, by, s[2], s[3]) < 0 &&
@@ -96,29 +108,28 @@
   }
 
   class PinSim {
-    // Past the last level the set repeats, flipped left to right.
-    constructor(levelNo) {
-      const def = LEVELS[(levelNo - 1) % LEVELS.length];
-      const m = Math.floor((levelNo - 1) / LEVELS.length) % 2 ? -1 : 1;
-      const flip = s => [s[0] * m, s[1], s[2] * m, s[3]];
-      const rand = rng(levelNo * 77);
+    constructor(room) {
+      const def = typeof room === 'number' ? ROOMS[room] : room;
+      const rand = rng(def.fill.length * 77 + def.pins.length);
       this.def = def;
       this.tip = def.tip;
-      this.walls = def.walls.map(flip);
-      this.pins = def.pins.map(p => ({ seg: flip(p), pulled: false }));
+      this.walls = def.walls.slice();
+      this.pins = def.pins.map(p => ({ seg: p, pulled: false }));
+      this.crumble = (def.crumble || []).map(c => ({ seg: c, broken: false }));
       this.parts = [];
       for (const [type, x1, y1, x2, y2] of def.fill) {
         for (let y = y1; y <= y2; y += R * 2.02)
           for (let x = x1; x <= x2; x += R * 2.02) {
-            const px = (x + (rand() - 0.5) * 0.03) * m;
+            const px = x + (rand() - 0.5) * 0.03;
             this.parts.push({ type, x: px, y, px, py: y, z: (rand() - 0.5) * 0.5, dead: false });
           }
       }
-      const actor = (kind, [x, y]) => ({ kind, x: x * m, y, px: x * m, py: y, r: 0.45, alive: true, walk: 0 });
+      const actor = (kind, [x, y, type]) => ({ kind, type: type || kind, x, y, px: x, py: y, r: kind === 'bomb' ? 0.3 : type === 'ogre' ? 0.55 : 0.45, alive: true, walk: 0 });
       this.king = actor('king', def.king);
       this.mobs = def.mobs.map(p => actor('mob', p));
+      this.bombs = (def.bombs || []).map(p => actor('bomb', p));
       this.goldTotal = this.parts.filter(p => p.type === 'gold').length;
-      this.need = Math.ceil(this.goldTotal * 0.6);
+      this.need = Math.ceil(this.goldTotal * 0.5);
       this.got = 0;
       this.time = 0;
       this.lastEvent = 0;
@@ -135,7 +146,7 @@
       return true;
     }
 
-    segments() { return this.walls.concat(this.pins.filter(p => !p.pulled).map(p => p.seg)); }
+    segments() { return this.walls.concat(this.pins.filter(p => !p.pulled).map(p => p.seg), this.crumble.filter(c => !c.broken).map(c => c.seg)); }
     emit(type, x, y) { this.events.push({ type, x, y }); }
     end(result, reason) { if (!this.result) { this.result = result; this.reason = reason; } }
 
@@ -148,11 +159,29 @@
     }
 
     collide(o, r, segs) {
-      for (const s of segs) {
-        const [cx, cy] = closest(s, o.x, o.y);
-        const dx = o.x - cx, dy = o.y - cy, d = Math.hypot(dx, dy), min = r + WALL;
-        if (d < min && d > 1e-6) { o.x += dx / d * (min - d); o.y += dy / d * (min - d); }
+      const min = r + WALL;
+      for (let i = 0; i < segs.length; i++) {
+        const s = segs[i], dx = s[2] - s[0], dy = s[3] - s[1];
+        let t = ((o.x - s[0]) * dx + (o.y - s[1]) * dy) / (dx * dx + dy * dy || 1);
+        t = t < 0 ? 0 : t > 1 ? 1 : t;
+        const ex = o.x - s[0] - dx * t, ey = o.y - s[1] - dy * t, q = ex * ex + ey * ey;
+        if (q < min * min && q > 1e-12) { const d = Math.sqrt(q), k = (min - d) / d; o.x += ex * k; o.y += ey * k; }
       }
+    }
+
+    // Kills nearby actors, breaks crumbling walls, throws loose balls about.
+    explode(b) {
+      if (!b.alive) return;
+      b.alive = false; this.lastEvent = this.time; this.emit('boom', b.x, b.y);
+      const near = (o, r) => Math.hypot(o.x - b.x, o.y - b.y) < r;
+      for (const m of this.mobs) if (m.alive && near(m, 1.9)) { m.alive = false; this.emit('mobdead', m.x, m.y); }
+      if (near(this.king, 1.5)) this.killKing('Bombs are not a gift.');
+      for (const c of this.crumble) {
+        const [x1, y1, x2, y2] = c.seg, t = Math.max(0, Math.min(1, ((b.x - x1) * (x2 - x1) + (b.y - y1) * (y2 - y1)) / ((x2 - x1) ** 2 + (y2 - y1) ** 2)));
+        if (!c.broken && near({ x: x1 + (x2 - x1) * t, y: y1 + (y2 - y1) * t }, 1.6)) { c.broken = true; this.emit('crumble', (x1 + x2) / 2, (y1 + y2) / 2); }
+      }
+      for (const p of this.parts) if (near(p, 1.6)) { const d = Math.hypot(p.x - b.x, p.y - b.y) || 1; p.px = p.x - (p.x - b.x) / d * 0.07; p.py = p.y - (p.y - b.y) / d * 0.07; }
+      for (const o of this.bombs) if (o.alive && near(o, 1.6)) this.explode(o);
     }
 
     react(a, b) {
@@ -174,28 +203,27 @@
       const segs = this.segments(), parts = this.parts;
       for (const p of parts) this.integrate(p, p.type === 'gold' || p.type === 'ash' ? 0.997 : 0.999);
 
+      const GW = 40, GH = 56, cells = GW * GH, next = new Int32Array(parts.length);
+      const head = this.grid && this.grid.length === cells ? this.grid : (this.grid = new Int32Array(cells));
       for (let it = 0; it < 3; it++) {
-        const grid = new Map();
-        for (const p of parts) {
+        head.fill(-1);
+        for (let i = 0; i < parts.length; i++) {
+          const p = parts[i];
           if (p.dead) continue;
-          const gx = Math.floor(p.x / CELL), gy = Math.floor(p.y / CELL);
-          for (let i = -1; i <= 1 && !p.dead; i++)
-            for (let j = -1; j <= 1 && !p.dead; j++) {
-              const cell = grid.get((gx + i) * 1000 + gy + j);
-              if (!cell) continue;
-              for (const q of cell) {
-                if (q.dead) continue;
-                const dx = p.x - q.x, dy = p.y - q.y, d = Math.hypot(dx, dy);
-                if (d >= R * 2 || d < 1e-6) continue;
-                if (p.type !== q.type && this.react(p, q)) break;
-                const push = (R * 2 - d) / d / 2;
-                p.x += dx * push; p.y += dy * push;
-                q.x -= dx * push; q.y -= dy * push;
-              }
+          const gx = Math.max(1, Math.min(GW - 2, Math.floor(p.x / CELL) + 20)), gy = Math.max(1, Math.min(GH - 2, Math.floor(p.y / CELL) + 10));
+          for (let c = 0; c < 9 && !p.dead; c++) {
+            for (let k = head[(gx - 1 + c % 3) * GH + gy - 1 + (c / 3 | 0)]; k >= 0; k = next[k]) {
+              const q = parts[k];
+              if (q.dead) continue;
+              const dx = p.x - q.x, dy = p.y - q.y, sq = dx * dx + dy * dy;
+              if (sq >= CELL * CELL || sq < 1e-12) continue;
+              if (p.type !== q.type && this.react(p, q)) break;
+              const d = Math.sqrt(sq), push = (CELL - d) / d / 2;
+              p.x += dx * push; p.y += dy * push;
+              q.x -= dx * push; q.y -= dy * push;
             }
-          const key = gx * 1000 + gy;
-          if (!grid.has(key)) grid.set(key, []);
-          grid.get(key).push(p);
+          }
+          next[i] = head[gx * GH + gy]; head[gx * GH + gy] = i;
         }
         for (const p of parts) if (!p.dead) this.collide(p, R, segs);
       }
@@ -209,8 +237,12 @@
           if (p.type === 'gold') { p.dead = true; this.got++; this.lastEvent = this.time; this.emit('coin', p.x, p.y); }
           if (p.type === 'lava') this.killKing('The king is now soup.');
         }
+        for (const b of this.bombs) if (b.alive && (p.type === 'lava' || p.type === 'water') && Math.hypot(p.x - b.x, p.y - b.y) < b.r + R + 0.04) {
+          if (p.type === 'lava') this.explode(b);
+          else { b.alive = false; this.lastEvent = this.time; this.emit('dud', b.x, b.y); }
+        }
         if (p.type === 'lava') for (const mob of this.mobs)
-          if (mob.alive && Math.hypot(p.x - mob.x, p.y - mob.y) < mob.r + R) {
+          if (mob.alive && mob.type !== 'ogre' && Math.hypot(p.x - mob.x, p.y - mob.y) < mob.r + R) {
             mob.alive = false; this.lastEvent = this.time; this.emit('mobdead', mob.x, mob.y);
           }
       }
@@ -227,7 +259,7 @@
 
     stepActors(segs) {
       const k = this.king;
-      for (const a of [k, ...this.mobs]) {
+      for (const a of [k, ...this.mobs, ...this.bombs]) {
         if (!a.alive) continue;
         this.integrate(a, 0.995);
         a.walk = 0;
@@ -238,7 +270,8 @@
         }
         for (let i = 0; i < 3; i++) this.collide(a, a.r, segs);
         if (a.kind === 'king') a.px = a.x;
-        if (a.kind === 'mob' && k.alive && Math.hypot(a.x - k.x, a.y - k.y) < 0.95) this.killKing('The goblin introduced himself.');
+        if (a.kind === 'bomb') for (const t of [k, ...this.mobs]) if (t.alive && Math.hypot(a.x - t.x, a.y - t.y) < a.r + t.r + 0.08) this.explode(a);
+        if (a.kind === 'mob' && k.alive && Math.hypot(a.x - k.x, a.y - k.y) < 0.95) this.killKing(a.type === 'ogre' ? 'The ogre wanted a hug.' : 'The goblin introduced himself.');
       }
     }
 
@@ -253,7 +286,7 @@
     }
   }
 
-  const api = { PinSim, PIN_LEVELS: LEVELS, PIN_R: R, PIN_WALL: WALL, PIN_DT: DT, rng };
+  const api = { PinSim, PIN_ROOMS: ROOMS, pinLevel, PIN_R: R, PIN_WALL: WALL, PIN_DT: DT, rng };
   if (typeof module !== 'undefined') module.exports = api;
   else Object.assign(root.G = root.G || {}, api);
 })(typeof window === 'undefined' ? globalThis : window);

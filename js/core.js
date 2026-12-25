@@ -22,16 +22,23 @@
     r.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
     r.shadowMap.enabled = true;
     r.shadowMap.type = T.PCFSoftShadowMap;
+    // small studio to reflect: sky above, warm ground, two bright windows
+    const room = new T.Scene(), add = (g, c, x, y, z) => { const m = new T.Mesh(g, new T.MeshBasicMaterial({ color: c, side: T.DoubleSide })); m.position.set(x, y, z); room.add(m); };
+    room.background = new T.Color(0x8fa6c8);
+    add(new T.BoxGeometry(20, 0.2, 20), 0x6a5a58, 0, -5, 0); add(new T.BoxGeometry(20, 0.2, 20), 0xdfeaff, 0, 7, 0);
+    for (const [x, z] of [[-6, 5], [7, 3]]) add(new T.BoxGeometry(3, 5, 0.2), new T.Color(5, 4.8, 4.4), x, 3, z);
+    const pm = new T.PMREMGenerator(r); G.env = pm.fromScene(room, 0.03).texture; pm.dispose();
   };
 
   // Scene with sky, fog and a sun whose shadow covers `reach` units.
   G.makeScene = (sky, reach, fog) => {
     const s = new T.Scene();
     s.background = new T.Color(sky);
+    s.environment = G.env;
     if (fog) s.fog = new T.Fog(sky, fog[0], fog[1]);
-    s.hemi = new T.HemisphereLight(0xffffff, 0x9a8fb0, 2.1);
+    s.hemi = new T.HemisphereLight(0xffffff, 0x9a8fb0, 0.6);
     s.add(s.hemi);
-    const sun = s.sun = new T.DirectionalLight(0xfff1d6, 2.6);
+    const sun = s.sun = new T.DirectionalLight(0xfff1d6, 2.1);
     sun.position.set(-6, 14, 9);
     sun.castShadow = true;
     sun.shadow.mapSize.set(1024, 1024);
@@ -56,21 +63,26 @@
   };
 
   // ---------- models: many coloured shapes baked into one geometry ----------
+  // Colours can be plain, or metal(colour) for shiny parts. A part can also
+  // swing (legs, arms): { swing: amount, hip: pivot height }, done on the GPU.
   const tint = new T.Color();
-  // part(geometry, colour, [x,y,z], [rx,ry,rz], scale)
-  G.part = (geo, color, pos = [0, 0, 0], rot = [0, 0, 0], scale = 1) => {
+  const metal = G.metal = c => ({ metal: c });
+  G.part = (geo, color, pos = [0, 0, 0], rot = [0, 0, 0], scale = 1, { swing = 0, hip = 0 } = {}) => {
     const g = geo.index ? geo.toNonIndexed() : geo.clone();
     const sc = Array.isArray(scale) ? new T.Vector3(...scale) : new T.Vector3(scale, scale, scale);
     g.applyMatrix4(new T.Matrix4().compose(new T.Vector3(...pos), new T.Quaternion().setFromEuler(new T.Euler(...rot)), sc));
-    tint.set(color);
-    const n = g.attributes.position.count, c = new Float32Array(n * 3);
-    for (let i = 0; i < n; i++) { c[i * 3] = tint.r; c[i * 3 + 1] = tint.g; c[i * 3 + 2] = tint.b; }
+    const shiny = color && color.metal !== undefined;
+    tint.set(shiny ? color.metal : color);
+    const n = g.attributes.position.count, c = new Float32Array(n * 3), l = new Float32Array(n * 2);
+    for (let i = 0; i < n; i++) { c[i * 3] = tint.r; c[i * 3 + 1] = tint.g; c[i * 3 + 2] = tint.b; l[i * 2] = swing; l[i * 2 + 1] = hip; }
     g.setAttribute('color', new T.BufferAttribute(c, 3));
+    g.setAttribute('limb', new T.BufferAttribute(l, 2));
+    g.setAttribute('shine', new T.BufferAttribute(new Float32Array(n).fill(shiny ? 1 : 0), 1));
     return g;
   };
   G.bake = parts => {
     const out = new T.BufferGeometry();
-    for (const [name, size] of [['position', 3], ['normal', 3], ['color', 3]]) {
+    for (const [name, size] of [['position', 3], ['normal', 3], ['color', 3], ['limb', 2], ['shine', 1]]) {
       const arr = new Float32Array(parts.reduce((n, p) => n + p.attributes[name].array.length, 0));
       let o = 0;
       for (const p of parts) { arr.set(p.attributes[name].array, o); o += p.attributes[name].array.length; }
@@ -78,7 +90,52 @@
     }
     return out;
   };
-  G.paint = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.55 });
+
+  G.clock = { value: 0 };
+  const LIMB = `float ph = 0.0;
+    #ifdef USE_INSTANCING
+      ph = float(gl_InstanceID) * 1.7;
+    #endif
+    float la = limb.x * uSwing * sin(uTime * 11.0 + ph), lc = cos(la), ls = sin(la), ly = transformed.y - limb.y;
+    transformed.yz = vec2(limb.y + ly * lc - transformed.z * ls, ly * ls + transformed.z * lc);`;
+  const paint = swing => {
+    const m = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.62 });
+    m.userData.keep = true;
+    m.onBeforeCompile = sh => {
+      sh.uniforms.uTime = G.clock; sh.uniforms.uSwing = { value: swing };
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 limb; attribute float shine; varying float vShine; uniform float uTime, uSwing;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvShine = shine;\n' + LIMB);
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vShine;')
+        .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = vShine * 0.85; roughnessFactor = mix(roughnessFactor, 0.24, vShine);');
+    };
+    m.customProgramCacheKey = () => 'paint';
+    return m;
+  };
+  G.paint = paint(0); G.paintIdle = paint(0.12); G.paintRun = paint(1);
+  // Dark shell pushed out along the normals: a cartoon outline.
+  const inks = [0, 0.12, 1].map(swing => {
+    const m = new T.MeshBasicMaterial({ color: 0x1c1430, side: T.BackSide });
+    m.userData.keep = true;
+    m.onBeforeCompile = sh => {
+      sh.uniforms.uTime = G.clock; sh.uniforms.uSwing = { value: swing };
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 limb; attribute vec3 push; uniform float uTime, uSwing;')
+        .replace('#include <begin_vertex>', 'vec3 transformed = position + push * 0.02;\n' + LIMB);
+    };
+    m.customProgramCacheKey = () => 'ink';
+    return m;
+  });
+  // Smooth normals across hard edges so the outline has no gaps.
+  const addPush = geo => {
+    const P = geo.attributes.position.array, N = geo.attributes.normal.array, sum = new Map(), keys = [];
+    for (let i = 0; i < P.length; i += 3) {
+      const k = Math.round(P[i] * 500) + ',' + Math.round(P[i + 1] * 500) + ',' + Math.round(P[i + 2] * 500); keys.push(k);
+      const v = sum.get(k) || [0, 0, 0]; v[0] += N[i]; v[1] += N[i + 1]; v[2] += N[i + 2]; sum.set(k, v);
+    }
+    const out = new Float32Array(P.length);
+    keys.forEach((k, i) => { const v = sum.get(k), l = Math.hypot(...v) || 1; for (let j = 0; j < 3; j++) out[i * 3 + j] = v[j] / l; });
+    geo.setAttribute('push', new T.BufferAttribute(out, 3));
+  };
+
   G.mesh = (geo, mat = G.paint) => { const m = new T.Mesh(geo, mat); m.castShadow = m.receiveShadow = true; return m; };
   G.model = parts => G.mesh(G.bake(parts));
   G.mat = (color, o = {}) => new T.MeshStandardMaterial({ color, roughness: 0.55, ...o });
@@ -88,15 +145,21 @@
     return m;
   };
 
+  let detail = 1;     // crowds are built with fewer triangles
+  const seg = n => Math.max(5, Math.round(n * detail));
   const S = G.shape = {
-    ball: (r, d = 14) => new T.SphereGeometry(r, d, Math.ceil(d * 0.7)),
-    pill: (r, l) => new T.CapsuleGeometry(r, l, 4, 12),
-    tube: (r1, r2, h, n = 14) => new T.CylinderGeometry(r1, r2, h, n),
-    cone: (r, h, n = 14) => new T.ConeGeometry(r, h, n),
-    ring: (r, t) => new T.TorusGeometry(r, t, 8, 20),
+    ball: (r, d = 16) => new T.SphereGeometry(r, seg(d), seg(d * 0.7)),
+    pill: (r, l) => new T.CapsuleGeometry(r, l, Math.max(2, seg(5) - 2), seg(12)),
+    tube: (r1, r2, h, n = 16) => new T.CylinderGeometry(r1, r2, h, seg(n)),
+    cone: (r, h, n = 14) => new T.ConeGeometry(r, h, n < 7 ? n : seg(n)),
+    ring: (r, t) => new T.TorusGeometry(r, t, seg(8), seg(20)),
     raw: (w, h, d) => new T.BoxGeometry(w, h, d),
+    rock: r => new T.IcosahedronGeometry(r, 0),
+    // spin a list of [radius, height] points into a smooth body
+    lathe: (pts, n = 18) => new T.LatheGeometry(new T.SplineCurve(pts.map(p => new T.Vector2(...p))).getPoints(seg(14)), seg(n)),
     // box with soft edges
     box: (w, h, d, r = 0.06) => {
+      if (detail < 1) return new T.BoxGeometry(w, h, d);
       r = Math.min(r, w / 2.01, h / 2.01, d / 2.01);
       const s = new T.Shape(), x = w / 2 - r, y = h / 2 - r;
       s.moveTo(-x, -y); s.lineTo(x, -y); s.lineTo(x, y); s.lineTo(-x, y); s.closePath();
@@ -106,58 +169,16 @@
     },
   };
 
-  // ---------- characters. Feet at y=0, facing +z ----------
-  const p = G.part, SKIN = 0xffc79a;
-  const face = (y, r, skin) => [
-    p(S.ball(r), skin, [0, y, 0]),
-    p(S.ball(r * 0.14, 8), 0x1c1420, [-r * 0.36, y + r * 0.1, r * 0.9]),
-    p(S.ball(r * 0.14, 8), 0x1c1420, [r * 0.36, y + r * 0.1, r * 0.9]),
-  ];
-  const legs = (color, x = 0.1, h = 0.12) => [-x, x].map(s => p(S.pill(0.075, h), color, [s, 0.13, 0]));
-
-  G.geo = {
-    soldier: () => G.bake([...legs(0x1c4f9c), p(S.pill(0.2, 0.2), 0x2f8bff, [0, 0.48, 0]), ...face(0.88, 0.19, SKIN),
-      p(S.ball(0.215), 0x1c5fc4, [0, 0.94, -0.03], [0, 0, 0], [1, 0.8, 1]),
-      p(S.box(0.09, 0.11, 0.55, 0.02), 0x2a2a38, [0.2, 0.52, 0.28]), p(S.ball(0.08, 8), SKIN, [0.2, 0.46, 0.2])]),
-    grunt: () => G.bake([...legs(0x7d1220), p(S.pill(0.21, 0.2), 0xf03a3a, [0, 0.48, 0]), ...face(0.88, 0.2, 0xff9a86),
-      p(S.cone(0.06, 0.2, 8), 0xfff0d8, [-0.15, 1.08, 0], [0, 0, 0.4]), p(S.cone(0.06, 0.2, 8), 0xfff0d8, [0.15, 1.08, 0], [0, 0, -0.4]),
-      p(S.pill(0.055, 0.25), 0xf03a3a, [-0.25, 0.62, 0.2], [1.3, 0, 0]), p(S.pill(0.055, 0.25), 0xf03a3a, [0.25, 0.62, 0.2], [1.3, 0, 0])]),
-    boss: () => G.bake([...[-0.3, 0.3].map(x => p(S.pill(0.2, 0.3), 0x5a1030, [x, 0.35, 0])),
-      p(S.ball(0.85), 0xc4214a, [0, 1.35, 0], [0, 0, 0], [1, 0.95, 0.85]), p(S.ball(0.6), 0xffb08a, [0, 1.2, 0.36], [0, 0, 0], [1, 0.9, 0.7]),
-      ...face(2.3, 0.48, 0xe8486a), p(S.box(0.75, 0.1, 0.1, 0.03), 0x3a0c1c, [0, 2.52, 0.42]),
-      p(S.cone(0.15, 0.6, 10), 0xfff0d8, [-0.42, 2.75, 0], [0, 0, 0.5]), p(S.cone(0.15, 0.6, 10), 0xfff0d8, [0.42, 2.75, 0], [0, 0, -0.5]),
-      p(S.cone(0.06, 0.18, 8), 0xffffff, [-0.16, 2.14, 0.44]), p(S.cone(0.06, 0.18, 8), 0xffffff, [0.16, 2.14, 0.44]),
-      p(S.pill(0.2, 0.7), 0xc4214a, [-0.95, 1.45, 0.2], [0.5, 0, -0.4]), p(S.pill(0.2, 0.7), 0xc4214a, [0.95, 1.45, 0.2], [0.5, 0, 0.4]),
-      p(S.tube(0.3, 0.14, 1.5, 9), 0x8a5a32, [1.25, 1.75, 0.75], [0.7, 0, 0])]),
-    king: () => G.bake([p(S.tube(0.2, 0.4, 0.62), 0xb3202e, [0, 0.31, 0]), p(S.tube(0.41, 0.43, 0.12), 0xffffff, [0, 0.06, 0]),
-      p(S.box(0.1, 0.6, 0.05, 0.02), 0xffffff, [0, 0.33, 0.31], [-0.32, 0, 0]),
-      ...face(0.84, 0.27, SKIN), p(S.ball(0.21), 0xf4f0ea, [0, 0.7, 0.14], [0, 0, 0], [1, 1.05, 0.7]), p(S.ball(0.07, 8), 0xff9c7a, [0, 0.83, 0.28]),
-      p(S.tube(0.23, 0.2, 0.14), 0xffc21a, [0, 1.09, 0]),
-      ...[0, 1, 2, 3, 4, 5].map(i => p(S.cone(0.06, 0.15, 6), 0xffc21a, [Math.sin(i * 1.047) * 0.19, 1.22, Math.cos(i * 1.047) * 0.19])),
-      p(S.pill(0.065, 0.24), 0xb3202e, [-0.3, 0.5, 0.1], [0.4, 0, -0.6]), p(S.pill(0.065, 0.24), 0xb3202e, [0.3, 0.5, 0.1], [0.4, 0, 0.6])]),
-    goblin: () => G.bake([...legs(0x5a3a1e), p(S.pill(0.22, 0.14), 0x8a5a32, [0, 0.42, 0]), ...face(0.8, 0.26, 0x6cc23a),
-      p(S.cone(0.09, 0.38, 8), 0x5aa82e, [-0.36, 0.86, 0], [0, 0, 1.25]), p(S.cone(0.09, 0.38, 8), 0x5aa82e, [0.36, 0.86, 0], [0, 0, -1.25]),
-      p(S.cone(0.05, 0.16, 8), 0x5aa82e, [0, 0.78, 0.3], [1.5, 0, 0]), p(S.cone(0.03, 0.08, 6), 0xffffff, [0.08, 0.68, 0.24]),
-      p(S.tube(0.1, 0.05, 0.6, 8), 0x6b4424, [0.34, 0.62, 0.16], [0.5, 0, -0.2])]),
-    knight: () => G.bake([...legs(0x59657a), p(S.pill(0.22, 0.22), 0x2f8bff, [0, 0.5, 0]), p(S.box(0.36, 0.22, 0.4, 0.05), 0xc9d4e4, [0, 0.62, 0]),
-      ...face(0.95, 0.23, SKIN), p(S.ball(0.26), 0xc9d4e4, [0, 1.02, -0.05], [0, 0, 0], [1, 0.9, 1]), p(S.ball(0.1, 8), 0xff3b3b, [0, 1.32, -0.08], [0, 0, 0], [0.7, 1.5, 1]),
-      p(S.box(0.09, 0.8, 0.03, 0.01), 0xf2f7ff, [0.36, 0.95, 0.22], [0.3, 0, -0.15]), p(S.box(0.26, 0.06, 0.08, 0.02), 0xffc21a, [0.31, 0.58, 0.1], [0.3, 0, -0.15]),
-      p(S.box(0.34, 0.42, 0.07, 0.03), 0xffc21a, [-0.32, 0.54, 0.16], [0, -0.3, 0])]),
-    orc: () => G.bake([...legs(0x4a3524, 0.15), p(S.pill(0.32, 0.18), 0x4f8f3a, [0, 0.55, 0]), ...face(1.05, 0.27, 0x5fae45),
-      p(S.cone(0.05, 0.15, 6), 0xffffff, [-0.1, 0.95, 0.25]), p(S.cone(0.05, 0.15, 6), 0xffffff, [0.1, 0.95, 0.25]),
-      p(S.tube(0.24, 0.26, 0.14), 0x4a4a58, [0, 1.24, 0]), p(S.cone(0.06, 0.2, 6), 0xd8d8e4, [0, 1.4, 0]),
-      p(S.tube(0.04, 0.04, 1), 0x6b4424, [0.45, 0.8, 0.2]), p(S.box(0.36, 0.3, 0.06, 0.02), 0xc8ccd8, [0.52, 1.2, 0.2])]),
-    skeleton: () => G.bake([...legs(0xe8e4d4), p(S.pill(0.08, 0.35), 0xe8e4d4, [0, 0.5, 0]),
-      ...[0.42, 0.54, 0.66].map(y => p(S.ring(0.15, 0.035), 0xf6f2e4, [0, y, 0], [1.57, 0, 0])), ...face(0.98, 0.23, 0xf6f2e4),
-      p(S.box(0.07, 0.75, 0.03, 0.01), 0x9aa6b8, [0.34, 0.85, 0.2], [0.3, 0, -0.1])]),
-    dragon: () => G.bake([p(S.ball(0.6), 0x8a3cff, [0, 0.62, 0], [0, 0, 0], [1, 0.95, 1.15]), p(S.ball(0.42), 0xffd98a, [0, 0.5, 0.36], [0, 0, 0], [0.9, 1, 0.8]),
-      ...face(1.35, 0.38, 0x9a55ff), p(S.box(0.4, 0.24, 0.35, 0.1), 0x9a55ff, [0, 1.22, 0.4]),
-      p(S.cone(0.09, 0.32, 8), 0xffd98a, [-0.2, 1.78, -0.05], [0, 0, 0.3]), p(S.cone(0.09, 0.32, 8), 0xffd98a, [0.2, 1.78, -0.05], [0, 0, -0.3]),
-      p(S.cone(0.45, 1.1, 3), 0xc79aff, [-0.8, 1.05, -0.2], [0, 0.3, 1], [1, 1, 0.15]), p(S.cone(0.45, 1.1, 3), 0xc79aff, [0.8, 1.05, -0.2], [0, -0.3, -1], [1, 1, 0.15]),
-      p(S.cone(0.25, 1, 8), 0x8a3cff, [0, 0.35, -0.9], [-1.4, 0, 0]), ...[-0.3, 0.3].map(x => p(S.ball(0.2), 0x7a2cf0, [x, 0.12, 0.4]))]),
-  };
+  // Characters are built once and shared. Shapes live in models.js.
   const cache = {};
-  G.char = name => G.mesh(cache[name] = cache[name] || G.geo[name]());
+  G.char = name => {
+    if (!cache[name]) { const g = cache[name] = G.geo[name](); addPush(g); g.userData.keep = true; }
+    const m = G.mesh(cache[name], G.paintIdle), ink = new T.Mesh(cache[name], inks[1]);
+    m.add(ink);
+    m.walk = on => { m.material = on ? G.paintRun : G.paintIdle; ink.material = inks[on ? 2 : 1]; };
+    return m;
+  };
+  G.crowdGeo = name => { detail = 0.55; const g = G.geo[name](); detail = 1; return g; };
 
   // ---------- text in the world ----------
   G.FONT = '"Lilita One", "Arial Black", sans-serif';
@@ -216,11 +237,10 @@
 
   // Free GPU memory of a finished level; shared models and materials stay.
   G.dispose = scene => {
-    const keep = new Set(Object.values(cache));
     scene.traverse(o => {
-      if (o.geometry && !keep.has(o.geometry) && !o.isSprite) o.geometry.dispose();
+      if (o.geometry && !o.geometry.userData.keep && !o.isSprite) o.geometry.dispose();
       if (o.isInstancedMesh) o.dispose();
-      for (const m of [].concat(o.material || [])) if (m !== G.paint) { m.map?.dispose(); m.dispose(); }
+      for (const m of [].concat(o.material || [])) if (!m.userData.keep) { m.map?.dispose(); m.dispose(); }
     });
     scene.sun?.shadow.map?.dispose();
   };

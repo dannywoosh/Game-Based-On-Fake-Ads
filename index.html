@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Actual Gameplay</title>
-<meta name="claude:search" content="Actual Gameplay is a 3D browser game made of the games shown in fake mobile ads. Play a gate-running army shooter, a pull-the-pin puzzle and a number tower battler, then spend the coins fixing a freezing king's broken house. Bright cartoon hypercasual style, with a parody ad you have to close.">
+<meta name="claude:search" content="Actual Gameplay is a 3D browser game made of the games shown in fake mobile ads. Play a gate-running army shooter, a pull-the-pin puzzle and a number tower battler, with bosses, bombs, keys and multi-room levels, then spend the coins fixing a freezing king's broken house. Bright cartoon hypercasual style, with a parody ad you have to close.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Nunito:wght@700;900&display=swap">
 <link rel="stylesheet" href="css/style.css">
@@ -39,6 +39,8 @@
 <section id="result" class="sheet" role="dialog" aria-labelledby="r-title" hidden>
   <h2 id="r-title"></h2><p id="r-why"></p><p id="r-sub" class="dim"></p>
   <p class="prize"><i class="coin"></i><span id="r-coins"></span></p>
+  <div id="meter" aria-hidden="true"><i>×2</i><i>×3</i><i>×5</i><i>×3</i><i>×2</i><span id="needle"></span></div>
+  <button id="stop" class="big alt">Stop on ×5</button>
   <button id="next" class="big"></button><button id="r-home">Back to the king</button>
 </section>
 
@@ -62,6 +64,8 @@
 
 <script src="vendor/three.min.js"></script>
 <script src="js/core.js"></script>
+<script src="js/models.js"></script>
+<script src="js/pins-rooms.js"></script>
 <script src="js/pins-sim.js"></script>
 <script src="js/track.js"></script>
 <script src="js/tower-gen.js"></script>

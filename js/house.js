@@ -13,7 +13,7 @@
     const scene = G.makeScene(0x5b8fd0, 9), cam = new T.PerspectiveCamera(30, 1, 0.1, 100), fx = G.bursts(scene);
     const done = G.save.house, st = { done: null }, o = new T.Object3D();
     const wood = [0x9c6a40, 0xa87448, 0x8f5f38], stone = [0xb9b3c9, 0xaaa3bd, 0xc6c0d4], r = G.rng(7), any = a => a[Math.floor(r() * a.length)];
-    const shell = [p(S.raw(80, 0.4, 60), 0xf4f9ff, [0, -0.52, -10])];
+    const shell = [p(S.raw(80, 0.4, 60), 0xd3e2f4, [0, -0.52, -10])];
     for (let x = -3.75; x <= 3.8; x += 0.5) shell.push(p(S.raw(0.47, 0.3, 6), any(wood), [x, -0.15, 0]));
     const openBack = (x, y) => Math.abs(x + 0.1) < 0.9 && y > 1.5 && y < 3.2;      // window
     for (let y = 0.25, row = 0; y < 4.6; y += 0.5, row++)
@@ -69,7 +69,7 @@
         const cold = 1 - done.length / 5, lit = done.length > 1;
         king.rotation.z = happy > 0 ? 0 : Math.sin(time * 38) * 0.05 * cold; king.position.y = 0.03 + (happy > 0 ? Math.abs(Math.sin(time * 9)) * 0.5 : 0); king.rotation.y = Math.sin(time * 0.6) * 0.25;
         ice.visible = !lit;
-        fire.intensity = lit ? 60 + Math.sin(time * 14) * 9 : 0; scene.hemi.intensity = lit ? 1.9 : 1.6;
+        fire.intensity = lit ? 60 + Math.sin(time * 14) * 9 : 0; scene.hemi.intensity = lit ? 0.6 : 0.4;
         flames.forEach((f, i) => f.scale.set(1, 1 + Math.sin(time * 12 + i * 2) * 0.22, 1));
         if (dragon) dragon.scale.y = 1 + Math.sin(time * 2.5) * 0.03;
         if (goblin) goblin.position.y = Math.abs(Math.sin(time * 2.5)) * 0.06;
