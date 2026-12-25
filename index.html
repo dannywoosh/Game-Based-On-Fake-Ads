@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Actual Gameplay</title>
+<meta name="claude:search" content="Actual Gameplay is a 3D browser game made of the games shown in fake mobile ads. Play a gate-running army shooter, a pull-the-pin puzzle and a number tower battler, then spend the coins fixing a freezing king's broken house. Bright cartoon hypercasual style, with a parody ad you have to close.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Nunito:wght@700;900&display=swap">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<canvas id="stage" aria-label="Game view"></canvas>
+<div id="pops" aria-hidden="true"></div>
+<p id="boot">Loading the real one…</p>
+
+<div id="hub" hidden>
+  <h1>Actual Gameplay</h1>
+  <p class="tag">The games from the ads. For real this time.</p>
+  <div class="dock">
+    <button id="fix"></button>
+    <div class="modes">
+      <button id="go-runner"><svg viewBox="0 0 48 40" aria-hidden="true"><path fill="#1f8dff" d="M2 4h20v24H2z"/><path fill="#ff3344" d="M26 4h20v24H26z"/><path stroke="#fff" stroke-width="4" d="M12 10v12M6 16h12M30 16h12"/><path fill="#fff" d="M0 2h4v30H0zM22 2h4v30h-4zM44 2h4v30h-4z"/><circle cx="24" cy="35" r="4" fill="#ffe23d"/></svg><b>Gate Rush</b><small></small></button>
+      <button id="go-pins"><svg viewBox="0 0 48 40" aria-hidden="true"><path fill="#ff5a14" d="M6 2h24v14H6z"/><path fill="#ffc928" d="M6 26h24v12H6z"/><path stroke="#fff" stroke-width="5" stroke-linecap="round" d="M4 21h30"/><circle cx="40" cy="21" r="5.5" fill="none" stroke="#fff" stroke-width="4"/></svg><b>Pull the Pin</b><small></small></button>
+      <button id="go-tower"><svg viewBox="0 0 48 40" aria-hidden="true"><path fill="#ff3f55" d="M24 0l15 11H9z"/><path fill="#fff" d="M12 11h24v29H12z"/><path fill="#b8455c" d="M15 14h18v10H15zM15 27h18v10H15z"/><path fill="#ffe23d" d="M21 16h6v6h-6zM21 29h6v6h-6z"/></svg><b>Number Tower</b><small></small></button>
+    </div>
+  </div>
+</div>
+
+<div class="top">
+  <div id="hud" hidden>
+    <button id="home">Back</button><button id="again">Restart</button>
+    <div class="info"><b id="lvl"></b><span id="status"></span></div>
+    <p id="hint"></p>
+  </div>
+  <div class="right"><span class="bank"><i class="coin"></i><span id="coins">0</span></span><button id="mute">Sound on</button></div>
+</div>
+<svg id="hand" class="hand" viewBox="0 0 64 80" aria-hidden="true" hidden><path fill="#fff" stroke="#1c1430" stroke-width="4" stroke-linejoin="round" d="M22 46V12a7 7 0 0 1 14 0v22l16 4c6 2 8 6 7 12l-4 18c-1 5-5 9-11 9H32c-4 0-7-2-10-5L6 54c-5-7 3-13 9-8z"/></svg>
+
+<section id="result" class="sheet" role="dialog" aria-labelledby="r-title" hidden>
+  <h2 id="r-title"></h2><p id="r-why"></p><p id="r-sub" class="dim"></p>
+  <p class="prize"><i class="coin"></i><span id="r-coins"></span></p>
+  <button id="next" class="big"></button><button id="r-home">Back to the king</button>
+</section>
+
+<section id="shop" class="sheet" role="dialog" aria-labelledby="s-title" hidden>
+  <h2 id="s-title"></h2><p id="s-note"></p>
+  <button id="pick0" class="big"></button><button id="pick1" class="big alt"></button><button id="s-close">Not now</button>
+</section>
+
+<section id="ad" role="dialog" aria-label="Pretend ad" hidden>
+  <button id="ad-x" aria-label="Close">5</button>
+  <p class="note">Pretend ad. It pays 50 coins.</p>
+  <h2>Empire of Waiting</h2>
+  <div class="mock">
+    <div><b>Sawmill level 2</b><span>6d 23h left</span><i style="width:3%"></i></div>
+    <div><b>Barracks level 2</b><span>13d 4h left</span><i style="width:1%"></i></div>
+    <div><b>Fun</b><span>Unlocks at level 40</span><i style="width:0"></i></div>
+  </div>
+  <p id="ad-msg" aria-live="polite"></p>
+  <button id="ad-get" class="big">Install</button>
+</section>
+
+<script src="vendor/three.min.js"></script>
+<script src="js/core.js"></script>
+<script src="js/pins-sim.js"></script>
+<script src="js/track.js"></script>
+<script src="js/tower-gen.js"></script>
+<script src="js/runner.js"></script>
+<script src="js/pins.js"></script>
+<script src="js/tower.js"></script>
+<script src="js/house.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>
