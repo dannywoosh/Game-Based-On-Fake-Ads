@@ -82,7 +82,7 @@
       },
       resize() {
         const wide = innerWidth > innerHeight * 1.15;
-        G.fit(cam, new T.Vector3(0, 2.75, 0), 9.4, 7.2, new T.Vector3(0.12, 0.3, 1), wide ? 0.1 : 0.16, wide ? 0.34 : 0.36);
+        G.fit(cam, new T.Vector3(0, 2.75, 0), 9.4, 7.2, new T.Vector3(0.12, 0.3, 1), wide ? 0.1 : 0.16, wide ? 0.44 : 0.4);
       },
       down() {}, move() {}, up() {},
     };

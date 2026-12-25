@@ -5,7 +5,7 @@
 
   // ---------- save ----------
   const KEY = 'actual-gameplay-v1';
-  const fresh = () => ({ coins: 0, level: { runner: 1, pins: 1, tower: 1 }, house: [], mute: false, wins: 0 });
+  const fresh = () => ({ coins: 0, level: { runner: 1, pins: 1, tower: 1, draw: 1, parking: 1, hole: 1 }, house: [], mute: false, wins: 0 });
   G.save = fresh();
   try { const s = JSON.parse(localStorage.getItem(KEY)); if (s) G.save = { ...fresh(), ...s, level: { ...fresh().level, ...s.level } }; } catch (e) { /* storage blocked: play without saving */ }
   G.persist = () => { try { localStorage.setItem(KEY, JSON.stringify(G.save)); } catch (e) { /* same */ } };
@@ -290,6 +290,11 @@
     sizzle: () => noise(0.25, 7000, 0.05),
     boom: () => { noise(0.5, 1200, 0.35); tone(120, 0.4, { to: 30, type: 'sine', vol: 0.3 }); },
     hit: () => { noise(0.1, 2500, 0.2); tone(200, 0.1, { to: 80, vol: 0.1 }); },
+    honk: () => { tone(330, 0.16, { vol: 0.05 }); tone(415, 0.16, { vol: 0.05 }); },
+    engine: () => tone(90, 0.4, { to: 210, type: 'sawtooth', vol: 0.06 }),
+    gulp: () => tone(420, 0.12, { to: 110, type: 'sine', vol: 0.16 }),
+    draw: () => noise(0.05, 3000, 0.03),
+    buzz: () => tone(190, 0.22, { to: 170, type: 'sawtooth', vol: 0.022 }),
     win: () => [523, 659, 784, 1047, 784, 1047].forEach((f, i) => tone(f, 0.22, { at: i * 0.11, type: 'triangle', vol: 0.16 })),
     lose: () => [392, 370, 349, 294].forEach((f, i) => tone(f, 0.35, { at: i * 0.24, type: 'sawtooth', to: f * 0.94, vol: 0.07 })),
   };

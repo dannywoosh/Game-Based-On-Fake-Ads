@@ -1,7 +1,8 @@
 // Drives the real game in Chromium. Usage: node tests/browser.js <job> [shotDir]
-// Jobs: runner-smart, runner-lazy, obstacles, pins, tower, ui
+// Jobs: runner-smart, runner-lazy, obstacles, pins, tower, draw, draw-looks, parking, hole, wide, ui
 const path = require('path');
 const { chromium } = require('playwright');
+const { solve } = require('./draw-solver.js');
 const [job, dir] = process.argv.slice(2);
 const url = 'file://' + path.join(__dirname, '../index.html');
 
@@ -106,6 +107,71 @@ const url = 'file://' + path.join(__dirname, '../index.html');
     }
   }
 
+  if (job === 'draw') {
+    const p = await open(480, 800); await p.click('#go-draw'); await p.waitForTimeout(500); await shot(p, 'draw-1');
+    const save = async () => {       // draw the solver's line with the real pointer
+      const [n, lap] = await p.evaluate(() => G.cur.seed), line = solve(n, lap), px = await p.evaluate(l => l.map(q => G.cur.screen(...q)), line);
+      await p.mouse.move(...px[0]); await p.mouse.down(); for (const q of px.slice(1)) await p.mouse.move(q[0], q[1], { steps: 6 }); await p.mouse.up();
+      check(await p.evaluate(() => G.cur.sim.started), `scene ${n} accepts a drawn line`);
+    };
+    await save(); await p.waitForTimeout(2500); await shot(p, 'draw-bees');
+    await p.waitForSelector('#result:not([hidden])', { timeout: 40000 }); check(await p.textContent('#r-title') === 'You won', 'draw level 1 won with a real line');
+    await p.click('#next'); await p.waitForTimeout(500); await save();
+    check(await p.evaluate(() => { G.hold = true; for (let i = 0; i < 400; i++) G.cur.update(1 / 40); G.hold = false; return G.cur.st.stage === 1; }), 'saving him moves on to the next scene');
+  }
+
+  if (job === 'draw-looks') {
+    const p = await open(480, 800);
+    for (const [lv, room] of [[2, 1], [3, 0], [4, 1], [5, 1], [6, 1]]) { await p.evaluate(a => G.load('draw', ...a), [lv, room]); await p.waitForTimeout(500); await shot(p, `draw-${lv}-${room}`); }
+  }
+
+  if (job === 'parking') {
+    const p = await open(480, 800); await p.click('#go-parking'); await p.waitForTimeout(500); await shot(p, 'parking-1');
+    const a = await p.evaluate(() => G.cur.pinAt(0)); await p.mouse.click(...a);
+    check(await p.evaluate(() => G.cur.cars.filter(c => c.c.gone).length === 1 && G.cur.st.hearts === 3), 'a tapped car drives out');
+    const res = await p.evaluate(() => {
+      G.hold = true; const out = [];
+      for (let lv = 1; lv <= 12; lv++) {   // sensible driver: bomb first, waits for granny
+        G.load('parking', lv); const g = G.cur, bomb = g.cars.find(c => c.fuse); let t = 0;
+        const need = bomb && G.mustLeave(g.lot, bomb.c);
+        while (!g.st.done && t < 300) {
+          const ok = g.cars.filter(c => c.state === 'parked' && !G.lookAhead(g.lot, c.c).hit && !g.grannies.some(n => Math.abs((n.x - c.x) * c.dz) + Math.abs((n.z - c.z) * c.dx) < 3.2 && (n.x - c.x) * c.dx + (n.z - c.z) * c.dz > 0));
+          const c = (need && !bomb.c.gone ? ok.filter(c => need.has(c.c)) : ok)[0]; if (c) g.tap(c);
+          for (let i = 0; i < 12; i++) g.update(1 / 40); t += 0.3;
+        }
+        out.push(lv + ':' + g.st.done + g.st.hearts);
+      }
+      G.load('parking', 5); const g = G.cur;   // now drive badly
+      for (let k = 0; k < 200 && !g.st.done; k++) { const c = g.cars.find(c => c.state === 'parked' && G.lookAhead(g.lot, c.c).hit); if (c) g.tap(c); g.update(1 / 20); }
+      out.push('bad:' + g.st.done); G.hold = false; return out;
+    });
+    check(res.slice(0, 12).every(r => /win3/.test(r)), 'a sensible driver clears levels 1-12 ' + res.join(' ')); check(res[12] === 'bad:lose', 'crashing three times loses');
+    for (const lv of [3, 8, 12]) { await p.evaluate(l => G.load('parking', l), lv); await p.waitForTimeout(500); await shot(p, 'parking-' + lv); }
+  }
+
+  if (job === 'hole') {
+    const p = await open(480, 800); await p.click('#go-hole'); await p.waitForTimeout(500); await shot(p, 'hole-1');
+    check(await p.evaluate(() => G.cur.drawn() === G.cur.sim.things.length), 'every thing in the city is drawn');
+    const z = await p.evaluate(() => G.cur.sim.me.z); await p.mouse.move(240, 600); await p.mouse.down(); await p.mouse.move(240, 500, { steps: 5 }); await p.waitForTimeout(700); await p.mouse.up();
+    check(await p.evaluate(z => G.cur.sim.me.z < z - 1, z), 'dragging up moves the hole up');
+    const run = (lv, until) => p.evaluate(([lv, until]) => {
+      G.hold = true; G.load('hole', lv); const g = G.cur; let t = 0, keys = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'];
+      while (!g.st.done && t < until) { const [x, z] = g.sim.aim(g.sim.me); keys.forEach((k, i) => g.key(k, [x < -0.1, x > 0.1, z < -0.1, z > 0.1][i])); g.update(1 / 30); t += 1 / 30; }
+      G.hold = false; return { done: g.st.done, score: g.sim.me.score, need: g.sim.need };
+    }, [lv, until]);
+    const res = []; for (let lv = 1; lv <= 8; lv++) res.push(await run(lv, 120));
+    check(res.filter(r => r.done === 'win').length >= 7, 'arrow-key play beats the boss ' + res.map(r => `${r.score}/${r.need}`).join(' '));
+    for (const [lv, t] of [[1, 20], [4, 25], [6, 30], [8, 35]]) { await run(lv, t); await p.waitForTimeout(1000); await shot(p, 'hole-mid' + lv); }
+    const boss = await p.evaluate(() => { G.hold = true; G.load('hole', 3); const g = G.cur; g.sim.left = 0.05; g.sim.me.score = 9999; for (let i = 0; i < 95; i++) g.update(1 / 30); G.renderer.render(g.scene, g.cam); G.hold = false; return g.status(); });
+    check(boss === 'BOSS', 'boss fight starts when time is up'); await shot(p, 'hole-boss');
+  }
+
+  if (job === 'wide') {
+    const p = await open(1280, 720);
+    for (const m of ['runner', 'pins', 'tower', 'draw', 'parking', 'hole']) { await p.evaluate(n => G.load(n, 5), m); await p.waitForTimeout(500); await shot(p, 'wide-' + m); }
+    check(await p.evaluate(() => Object.keys(G.save.level).length === 6), 'all six games load on a wide screen');
+  }
+
   if (job === 'ui') {
     const p = await open(480, 800);
     await p.waitForTimeout(600); await shot(p, 'hub-phone');
@@ -117,10 +183,10 @@ const url = 'file://' + path.join(__dirname, '../index.html');
     check(await p.evaluate(() => window.adClosed === true), 'second X closes the ad');
     await p.evaluate(() => { G.save.coins = 5000; G.load('house'); });
     for (const k of [1, 1, 0, 1, 1]) { await p.click('#fix'); await p.click('#pick' + k); }
+    check(await p.isHidden('#hand'), 'no hand on the home screen');
     check(await p.isDisabled('#fix') && await p.evaluate(() => G.save.coins === 3200), 'all repairs bought, coins charged');
-    await p.setViewportSize({ width: 1280, height: 720 }); await p.waitForTimeout(3500); await shot(p, 'house-silly');
+    await p.setViewportSize({ width: 1280, height: 720 }); await p.waitForTimeout(2000); await shot(p, 'house-silly');
     await p.evaluate(() => { G.save.house = [0, 0, 0, 0, 0]; G.load('house'); }); await p.waitForTimeout(500); await shot(p, 'house-proper');
-    for (const m of ['runner', 'pins', 'tower']) { await p.evaluate(n => G.load(n, 5), m); await p.waitForTimeout(700); await shot(p, 'wide-' + m); }
     await p.reload(); await p.waitForSelector('#boot', { state: 'detached' });
     check(await p.evaluate(() => G.save.house.length === 5), 'progress survives a reload');
   }

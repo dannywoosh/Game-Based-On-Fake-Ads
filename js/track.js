@@ -26,7 +26,7 @@
     const int = (a, b) => Math.floor(a + rand() * (b - a + 1));
     const pick = a => a[int(0, a.length - 1)];
     const items = [];
-    const hard = Math.min(0.72, 0.4 + level * 0.03);
+    const hard = Math.min(0.6, 0.4 + level * 0.03);
     let exp = START, w = 0, d = 26, last = '';     // exp: army of a player who picks well
     const gate = (op, v) => ({ op, v, bumps: 0, maxBumps: Math.max(4, Math.ceil(exp * 0.4)), need: Math.max(0.6, exp * 0.14) });
     const rows = 5 + Math.min(6, Math.ceil(level / 2)), mid = level > 1 ? Math.floor(rows / 2) : -1;

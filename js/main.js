@@ -2,7 +2,7 @@
 (function () {
   const $ = id => document.getElementById(id);
   const canvas = $('stage');
-  const NAMES = { runner: 'Gate Rush', pins: 'Pull the Pin', tower: 'Number Tower' };
+  const NAMES = { runner: 'Gate Rush', pins: 'Pull the Pin', tower: 'Number Tower', draw: 'Draw to Save', parking: 'Parking Panic', hole: 'Hungry Hole' };
   const WIN = ['You did it. The hand in the ad could never.', 'Only 1% can do this. We counted you twice.', 'IQ: 200. Source: this pop-up.', 'Actual gameplay. Actually.', 'Your mum would be proud. Show her this screen.'];
   const LOSE = ['99% fail here. We made that number up.', 'Exactly how the ad ends.', 'The hand would have done that too.', 'So close. Not really, but so close.'];
   const any = a => a[Math.floor(Math.random() * a.length)];
@@ -19,11 +19,12 @@
     mode.resize(); mode.update(0);
     const hub = n === 'house';
     show('hub', hub); show('hud', !hub); show('result', false); show('ad', false); show('shop', false);
+    show('hand', !hub && lv === 1);
     if (hub) return drawHub();
     $('lvl').textContent = `${NAMES[n]} ${lv}`;
     $('hint').textContent = mode.hint; $('hint').classList.remove('gone');
-    show('hand', lv === 1); $('hand').setAttribute('class', 'hand ' + n);
-    const tip = n === 'pins' ? mode.pinAt(0) : null;
+    $('hand').setAttribute('class', 'hand ' + n);
+    const tip = mode.pinAt ? mode.pinAt(0) : null;
     $('hand').style.cssText = tip ? `left:${tip[0]}px;top:${tip[1]}px;bottom:auto` : '';
   }
 
@@ -92,7 +93,7 @@
   const move = then => sinceAd >= 3 ? ad(then) : then();
   click('home', () => load('house'));
   click('again', () => load(name, level, mode.st.stage || 0));
-  // losing in Pull the Pin only costs you the current room
+  // in games with rooms, losing only costs you the current one
   click('next', () => { const n = name, won = mode.st.done === 'win', lv = won ? level + 1 : level, room = won ? 0 : mode.st.stage || 0; owed = 0; move(() => load(n, lv, room)); });
   click('stop', stopMeter);
   click('r-home', () => { owed = 0; move(() => load('house')); });
@@ -125,7 +126,7 @@
   canvas.addEventListener('pointermove', e => { if (live()) mode.move(e); });
   for (const t of ['pointerup', 'pointercancel']) canvas.addEventListener(t, e => { if (live()) mode.up(e); });
   addEventListener('keydown', e => {
-    if (/^Arrow/.test(e.key) && name === 'runner') { e.preventDefault(); show('hand', false); $('hint').classList.add('gone'); }
+    if (/^Arrow/.test(e.key) && (name === 'runner' || name === 'hole')) { e.preventDefault(); show('hand', false); $('hint').classList.add('gone'); }
     if (e.key === 'Escape' && $('ad').hidden) { if (!$('shop').hidden) show('shop', false); else if (name !== 'house') load('house'); }
     mode?.key?.(e.key, true);
   });

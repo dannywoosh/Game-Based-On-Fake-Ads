@@ -22,7 +22,7 @@ button:disabled { cursor: default; }
 #hud { flex: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; align-content: start; }
 .right { flex: none; display: flex; gap: 8px; align-items: start; }
 .bank, .info { background: var(--ink); border-radius: 14px; min-height: 44px; padding: 0 14px; display: flex; align-items: center; font: 20px var(--head); }
-.info { font: 700 15px Nunito, system-ui, sans-serif; gap: 10px; }
+.info { font: 700 15px Nunito, system-ui, sans-serif; gap: 10px; white-space: nowrap; }
 .info span { color: var(--sun); }
 #hint { position: fixed; inset: 64px 0 auto; font: 22px/1.15 var(--head); text-align: center; text-shadow: 0 2px 0 var(--ink), 0 0 8px var(--ink); padding: 6px 10px; transition: opacity 0.4s; }
 #hint.gone { opacity: 0; }
@@ -38,7 +38,10 @@ button:disabled { cursor: default; }
 .modes button { padding: 10px 6px; display: grid; justify-items: center; gap: 2px; color: #fff; background: var(--blue); }
 .modes button:nth-child(2) { background: #8a35d6; }
 .modes button:nth-child(3) { background: #d9641a; }
-.modes svg { height: 52px; width: 62px; }
+.modes button:nth-child(4) { background: #b8307c; }
+.modes button:nth-child(5) { background: #0b7f78; }
+.modes button:nth-child(6) { background: #4a4fc4; }
+.modes svg { height: 44px; width: 54px; }
 .modes b { font: 400 clamp(17px, 4.4vw, 24px)/1.05 var(--head); }
 .modes small { font-size: 14px; }
 @keyframes nudge { 50% { transform: scale(1.02); } }
@@ -77,8 +80,8 @@ button:disabled { cursor: default; }
 @keyframes rise { 0% { transform: scale(0.4); } 20% { transform: scale(1.15); } 70% { opacity: 1; } 100% { transform: translateY(-70px); opacity: 0; } }
 
 .hand { position: fixed; width: 62px; left: 50%; bottom: 16%; pointer-events: none; }
-.hand.runner { animation: swipe 1.8s infinite ease-in-out; }
-.hand.pins, .hand.tower { left: 62%; bottom: 30%; animation: poke 1s infinite; }
+.hand.runner, .hand.draw, .hand.hole { animation: swipe 1.8s infinite ease-in-out; }
+.hand.pins, .hand.tower, .hand.parking { left: 62%; bottom: 30%; animation: poke 1s infinite; }
 @keyframes swipe { 0%, 100% { transform: translateX(-120px); } 50% { transform: translateX(60px); } }
 @keyframes poke { 50% { transform: translate(-8px, -14px) scale(0.92); } }
 
@@ -90,7 +93,11 @@ button:disabled { cursor: default; }
   #hint { top: 100px; font-size: 20px; }
   #hub { padding: 10px; }
   #hub h1 { margin-top: 54px; }
-  .modes svg { height: 42px; }
+  .modes svg { height: 32px; }
+  .modes { gap: 8px; }
+  .modes button { padding: 6px 4px; }
+  .modes b { font-size: 16px; }
+  .dock { gap: 10px; }
 }
 @media (max-height: 520px) {
   .modes svg { display: none; }

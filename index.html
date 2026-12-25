@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Actual Gameplay</title>
-<meta name="claude:search" content="Actual Gameplay is a 3D browser game made of the games shown in fake mobile ads. Play a gate-running army shooter, a pull-the-pin puzzle and a number tower battler, with bosses, bombs, keys and multi-room levels, then spend the coins fixing a freezing king's broken house. Bright cartoon hypercasual style, with a parody ad you have to close.">
+<meta name="claude:search" content="Actual Gameplay is a 3D browser game made of the games shown in fake mobile ads. Play a gate-running army shooter, a pull-the-pin puzzle, a number tower battler, a draw-a-line rescue, a jammed car park and a hole that eats the city, with bosses, bombs, keys and multi-room levels, then spend the coins fixing a freezing king's broken house. Bright cartoon hypercasual style, with a parody ad you have to close.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Nunito:wght@700;900&display=swap">
 <link rel="stylesheet" href="css/style.css">
@@ -22,6 +22,9 @@
       <button id="go-runner"><svg viewBox="0 0 48 40" aria-hidden="true"><path fill="#1f8dff" d="M2 4h20v24H2z"/><path fill="#ff3344" d="M26 4h20v24H26z"/><path stroke="#fff" stroke-width="4" d="M12 10v12M6 16h12M30 16h12"/><path fill="#fff" d="M0 2h4v30H0zM22 2h4v30h-4zM44 2h4v30h-4z"/><circle cx="24" cy="35" r="4" fill="#ffe23d"/></svg><b>Gate Rush</b><small></small></button>
       <button id="go-pins"><svg viewBox="0 0 48 40" aria-hidden="true"><path fill="#ff5a14" d="M6 2h24v14H6z"/><path fill="#ffc928" d="M6 26h24v12H6z"/><path stroke="#fff" stroke-width="5" stroke-linecap="round" d="M4 21h30"/><circle cx="40" cy="21" r="5.5" fill="none" stroke="#fff" stroke-width="4"/></svg><b>Pull the Pin</b><small></small></button>
       <button id="go-tower"><svg viewBox="0 0 48 40" aria-hidden="true"><path fill="#ff3f55" d="M24 0l15 11H9z"/><path fill="#fff" d="M12 11h24v29H12z"/><path fill="#b8455c" d="M15 14h18v10H15zM15 27h18v10H15z"/><path fill="#ffe23d" d="M21 16h6v6h-6zM21 29h6v6h-6z"/></svg><b>Number Tower</b><small></small></button>
+      <button id="go-draw"><svg viewBox="0 0 48 40" aria-hidden="true"><path fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" d="M8 36V22a16 16 0 0 1 32 0v14"/><circle cx="24" cy="30" r="8" fill="#ffc79a"/><path fill="#ffe23d" d="M16 23v-8l4 4 4-6 4 6 4-4v8z"/><circle cx="42" cy="6" r="4.5" fill="#1c1430"/><circle cx="6" cy="8" r="4.5" fill="#1c1430"/></svg><b>Draw to Save</b><small></small></button>
+      <button id="go-parking"><svg viewBox="0 0 48 40" aria-hidden="true"><rect x="3" y="4" width="18" height="32" rx="6" fill="#ffe23d"/><path fill="#1c1430" d="M6 12h12v6H6zM6 26h12v4H6z"/><rect x="25" y="11" width="21" height="18" rx="6" fill="#ff3f55"/><path fill="#1c1430" d="M31 14h5v12h-5zM40 14h3v12h-3z"/></svg><b>Parking Panic</b><small></small></button>
+      <button id="go-hole"><svg viewBox="0 0 48 40" aria-hidden="true"><ellipse cx="24" cy="29" rx="22" ry="10" fill="#fff"/><ellipse cx="24" cy="29" rx="18" ry="7" fill="#1c1430"/><path fill="#ff3f55" d="M24 0l12 10H12z"/><path fill="#ffe23d" d="M15 10h18v19H15z"/><path fill="#1c1430" d="M21 15h6v7h-6z"/></svg><b>Hungry Hole</b><small></small></button>
     </div>
   </div>
 </div>
@@ -72,6 +75,12 @@
 <script src="js/runner.js"></script>
 <script src="js/pins.js"></script>
 <script src="js/tower.js"></script>
+<script src="js/draw-sim.js"></script>
+<script src="js/draw.js"></script>
+<script src="js/parking-gen.js"></script>
+<script src="js/parking.js"></script>
+<script src="js/hole-sim.js"></script>
+<script src="js/hole.js"></script>
 <script src="js/house.js"></script>
 <script src="js/main.js"></script>
 </body>
